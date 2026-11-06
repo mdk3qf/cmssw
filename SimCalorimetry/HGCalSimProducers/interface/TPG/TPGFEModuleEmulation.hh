@@ -110,8 +110,7 @@ namespace TPGFEModuleEmulation{
         const HGCalROCTrigConfig& rocpara = configs.getRocPara().at(rocid); //get the ROC parameters corresponding to the channel, which contains pedestal, threshold, TOT parameters, masking information, etc. needed for emulation
         selTC4 = !(econtpara.density);
         if(!isSim){ //if not simulation, assumed beamtest data
-          //uint32_t ped = configs.getChPara().at(pck.packChId(rocid,rocpin)).getAdcpedestal(); //get the pedestal of the channel, which is needed for pedestal subtraction in emulation
-          uint32_t ped = 0; //FIXME
+          uint32_t ped = configs.getChPara().at(tcch).getAdcpedestal(); //get the pedestal of the channel, which is needed for pedestal subtraction in emulation
 
           if(!chdata.isTot()){ // if the signal is ADC, perform pedestal subtraction and threshold cut, and accumulate the ADC if the channel is not masked and pedestal is valid. If the channel is masked or pedestal is invalid, set the ADC to 0.
             unsigned thr = rocpara.adc_th; 

@@ -1,3 +1,5 @@
+#include <algorithm>
+#include <cmath>
 #include <memory>
 
 #include "FWCore/Framework/interface/Frameworkfwd.h"
@@ -26,6 +28,7 @@
 #include "CondFormats/HGCalObjects/interface/HGCalMappingModuleIndexer.h"
 #include "CondFormats/HGCalObjects/interface/HGCalMappingCellIndexerTrigger.h"
 #include "CondFormats/HGCalObjects/interface/HGCalMappingParameterHost.h"
+#include "CondFormats/HGCalObjects/interface/HGCalCalibrationParameterHost.h"
 
 
 using namespace hgcal;
@@ -53,6 +56,7 @@ private:
   edm::ESGetToken<HGCalMappingModuleIndexer, HGCalElectronicsMappingRcd> moduleIdxToken_;
   edm::ESGetToken<HGCalMappingModuleIndexerTrigger, HGCalElectronicsMappingRcd> moduleTriggerIdxToken_;
   edm::ESGetToken<HGCalTriggerConfiguration, HGCalModuleConfigurationRcd> configToken_;
+  edm::ESGetToken<hgcalrechit::HGCalCalibParamHost, HGCalModuleConfigurationRcd> calibToken_;
 
   const edm::EDPutTokenT<hgcaldigi::HGCalDigiTriggerHost> emuldigisTriggerToken_;
 };
@@ -75,6 +79,7 @@ HGCalTriggerEmulator::HGCalTriggerEmulator(const edm::ParameterSet& iConfig)
       moduleIdxToken_(esConsumes()),
       moduleTriggerIdxToken_(esConsumes()),
       configToken_(esConsumes()),
+      calibToken_(esConsumes(iConfig.getParameter<edm::ESInputTag>("calibSource"))),
       emuldigisTriggerToken_(produces<hgcaldigi::HGCalDigiTriggerHost>()){}
 
 HGCalTriggerEmulator::~HGCalTriggerEmulator() {}
@@ -98,6 +103,7 @@ void HGCalTriggerEmulator::produce(edm::Event& iEvent, const edm::EventSetup& iS
   const auto& denseIndexInfo = iSetup.getData(denseIndexInfoToken_);
   const auto& denseIndexInfo_view = denseIndexInfo.const_view();
   int32_t ndii = denseIndexInfo_view.metadata().size();
+  const auto& calib_view = iSetup.getData(calibToken_).const_view();
   assert( ndigis == ndii );
 
   const HGCalMappingModuleIndexer& moduleIndexer = iSetup.getData(moduleIdxToken_);
@@ -169,6 +175,7 @@ void HGCalTriggerEmulator::produce(edm::Event& iEvent, const edm::EventSetup& iS
         cfgs.setEconTConfig(globalEcontIdx, econtConfig);
 
         std::map< uint32_t, std::vector<uint32_t> >  SiTCToROCpin;
+        std::map< uint64_t, TPGFEConfiguration::ConfigCh > chCfgs;
 
         for (uint32_t ihroc = 0; ihroc < nhfrocs; ++ihroc) {
 
@@ -207,6 +214,11 @@ void HGCalTriggerEmulator::produce(edm::Event& iEvent, const edm::EventSetup& iS
 
             hData.getChannelData(rocpin%36).setAdc(adc, 0);
             SiTCToROCpin [absTC].push_back(roc*72 + rocpin);
+
+            // 8-bit trigger pedestal
+            TPGFEConfiguration::ConfigCh chCfg;
+            chCfg.setAdcpedestal(std::clamp(std::lround(calib_view[digi_idx].ADC_ped()), 0L, 255L));
+            chCfgs[roc*72 + rocpin] = chCfg;
             digi_idx++;
 
           }
@@ -215,6 +227,7 @@ void HGCalTriggerEmulator::produce(edm::Event& iEvent, const edm::EventSetup& iS
         }
         LogDebug("[HGCalTriggerEmulator]") << "Size of the TC to ROCpin map: " << SiTCToROCpin.size() << std::endl;
         cfgs.setSiTCToChModule(SiTCToROCpin);
+        cfgs.setChPara(chCfgs);
 
 
         LogDebug("[HGCalTriggerEmulator]") << "\n--- Running HGCROC Emulation ---" << std::endl;
@@ -302,6 +315,7 @@ void HGCalTriggerEmulator::endStream() {
 void HGCalTriggerEmulator::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
   edm::ParameterSetDescription desc;
   desc.add<edm::InputTag>("src", edm::InputTag("hgcalDigi"));
+  desc.add<edm::ESInputTag>("calibSource", edm::ESInputTag{})->setComment("Label for calibration parameters (ADC pedestals)");
   descriptions.add("hgcalEmulDigisTrigger", desc);
 }
 
